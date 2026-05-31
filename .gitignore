@@ -1,0 +1,38 @@
+# Virtual environment
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Trained model files (large files)
+model/ncf_model.h5
+model/ncf_model.keras
+model/encoders.pkl
+
+# Database
+backend/*.db
+backend/instance/
+
+# Dataset (too large for GitHub)
+data/u.data
+data/u.item
+data/ml-100k/
+data/ml-100k.zip
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+*.code-workspace
+
+# Environment variables
+.env
+.env.local

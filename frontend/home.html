@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineMatch — Browse Movies</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <span class="navbar-brand">🎬 CineMatch</span>
+  <div class="navbar-nav">
+    <a href="/home" class="active">Browse</a>
+    <a href="/recommendations">My Recommendations</a>
+    <a href="#" onclick="showHistory(); return false;">History</a>
+  </div>
+  <div class="navbar-right">
+    <span class="navbar-user" id="nav-username"></span>
+    <button class="btn btn-ghost" onclick="logout()" style="padding:6px 14px; font-size:0.85rem;">
+      Logout
+    </button>
+  </div>
+</nav>
+
+<!-- Main content -->
+<div class="container">
+  <div class="page-header">
+    <h1>Browse Movies</h1>
+    <p>Rate movies to unlock personalised recommendations</p>
+  </div>
+
+  <!-- Filters row -->
+  <div class="filters-row">
+    <!-- Genre pills -->
+    <div class="genre-bar" id="genre-bar">
+      <button class="genre-pill active" data-genre="All" onclick="selectGenre(this)">All</button>
+      <button class="genre-pill" data-genre="Action" onclick="selectGenre(this)">Action</button>
+      <button class="genre-pill" data-genre="Comedy" onclick="selectGenre(this)">Comedy</button>
+      <button class="genre-pill" data-genre="Drama" onclick="selectGenre(this)">Drama</button>
+      <button class="genre-pill" data-genre="Sci-Fi" onclick="selectGenre(this)">Sci-Fi</button>
+      <button class="genre-pill" data-genre="Thriller" onclick="selectGenre(this)">Thriller</button>
+      <button class="genre-pill" data-genre="Romance" onclick="selectGenre(this)">Romance</button>
+      <button class="genre-pill" data-genre="Horror" onclick="selectGenre(this)">Horror</button>
+      <button class="genre-pill" data-genre="Animation" onclick="selectGenre(this)">Animation</button>
+      <button class="genre-pill" data-genre="Adventure" onclick="selectGenre(this)">Adventure</button>
+      <button class="genre-pill" data-genre="Documentary" onclick="selectGenre(this)">Documentary</button>
+    </div>
+
+    <!-- Search -->
+    <div class="search-bar">
+      <span class="search-icon">🔍</span>
+      <input
+        type="text"
+        id="search-input"
+        placeholder="Search movies…"
+        oninput="onSearchInput()"
+      />
+    </div>
+  </div>
+
+  <!-- Movie grid -->
+  <div id="movie-grid" class="movie-grid">
+    <div class="spinner-overlay" style="grid-column:1/-1">
+      <div class="spinner"></div>
+    </div>
+  </div>
+
+  <!-- Pagination -->
+  <div class="pagination" id="pagination" style="display:none;">
+    <button class="btn btn-ghost" id="btn-prev" onclick="changePage(-1)">← Previous</button>
+    <span class="page-info" id="page-info"></span>
+    <button class="btn btn-ghost" id="btn-next" onclick="changePage(1)">Next →</button>
+  </div>
+</div>
+
+<!-- History modal -->
+<div id="history-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:200; overflow-y:auto;">
+  <div style="max-width:600px; margin:40px auto; background:#fff; border-radius:16px; padding:32px; position:relative;">
+    <button onclick="closeHistory()" style="position:absolute; top:16px; right:16px; background:none; border:none; font-size:1.4rem; cursor:pointer; color:var(--muted);">✕</button>
+    <h2 style="margin-bottom:20px; font-size:1.4rem; font-weight:700;">My Rating History</h2>
+    <div id="history-content">
+      <div class="spinner-overlay"><div class="spinner"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+  const API = 'http://localhost:5000';
+
+  // -----------------------------------------------------------------------
+  // Auth guard
+  // -----------------------------------------------------------------------
+  const userId   = localStorage.getItem('user_id');
+  const username = localStorage.getItem('username');
+
+  if (!userId) {
+    window.location.href = '/';
+  }
+
+  document.getElementById('nav-username').textContent = '👤 ' + (username || 'User');
+
+  // -----------------------------------------------------------------------
+  // State
+  // -----------------------------------------------------------------------
+  let currentPage   = 1;
+  let totalPages    = 1;
+  let currentGenre  = 'All';
+  let searchQuery   = '';
+  let searchTimer   = null;
+  let userRatings   = {};   // movieId → score
+
+  // -----------------------------------------------------------------------
+  // Init
+  // -----------------------------------------------------------------------
+  (async function init() {
+    await loadUserRatings();
+    await loadMovies();
+  })();
+
+  // -----------------------------------------------------------------------
+  // Load user's existing ratings (for display)
+  // -----------------------------------------------------------------------
+  async function loadUserRatings() {
+    try {
+      const res  = await fetch(`${API}/history/${userId}`);
+      const data = await res.json();
+      data.forEach(r => { userRatings[r.movie_id] = r.score; });
+    } catch (_) { /* non-critical */ }
+  }
+
+  // -----------------------------------------------------------------------
+  // Load movies
+  // -----------------------------------------------------------------------
+  async function loadMovies(page = 1) {
+    currentPage = page;
+    const grid = document.getElementById('movie-grid');
+    grid.innerHTML = '<div class="spinner-overlay" style="grid-column:1/-1"><div class="spinner"></div></div>';
+    document.getElementById('pagination').style.display = 'none';
+
+    const params = new URLSearchParams({
+      page,
+      genre: currentGenre,
+      search: searchQuery,
+    });
+
+    try {
+      const res  = await fetch(`${API}/movies?${params}`);
+      const data = await res.json();
+
+      totalPages = data.pages;
+      renderMovies(data.movies);
+      renderPagination(data.page, data.pages, data.total);
+    } catch (err) {
+      grid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1">
+          <div class="empty-icon">⚠️</div>
+          <h3>Could not load movies</h3>
+          <p>Make sure the backend is running on port 5000.</p>
+        </div>`;
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Render movies
+  // -----------------------------------------------------------------------
+  function renderMovies(movies) {
+    const grid = document.getElementById('movie-grid');
+
+    if (!movies.length) {
+      grid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1">
+          <div class="empty-icon">🎬</div>
+          <h3>No movies found</h3>
+          <p>Try a different search or genre filter.</p>
+        </div>`;
+      return;
+    }
+
+    grid.innerHTML = movies.map(movie => {
+      const posterClass = getPosterClass(movie.genres);
+      const posterEmoji = getPosterEmoji(movie.genres);
+      const genrePills  = buildGenrePills(movie.genres);
+      const existingRating = userRatings[movie.id] || 0;
+
+      return `
+        <div class="movie-card" id="card-${movie.id}">
+          <div class="movie-poster ${posterClass}" id="poster-${movie.id}">${posterEmoji}</div>
+          <div class="movie-info">
+            <div class="movie-title" title="${escHtml(movie.title)}">${escHtml(movie.title)}</div>
+            <div class="movie-genres">${genrePills}</div>
+            <div class="star-rating" id="stars-${movie.id}"
+                 data-movie-id="${movie.id}"
+                 data-current="${existingRating}">
+              ${buildStars(movie.id, existingRating)}
+            </div>
+            <div class="rating-label ${existingRating ? 'updated' : ''}" id="label-${movie.id}">
+              ${existingRating ? '✓ Rated ' + existingRating + '/5' : 'Click to rate'}
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    // Load posters asynchronously after cards are rendered
+    movies.forEach(movie => loadPoster(movie.id));
+  }
+
+  // Load a real poster from TMDB via our backend proxy
+  async function loadPoster(movieId) {
+    try {
+      const res  = await fetch(`/poster/${movieId}`);
+      const data = await res.json();
+      if (data.poster_url) {
+        const el = document.getElementById('poster-' + movieId);
+        if (el) {
+          el.style.backgroundImage = `url('${data.poster_url}')`;
+          el.style.backgroundSize = 'cover';
+          el.style.backgroundPosition = 'center';
+          el.style.backgroundRepeat = 'no-repeat';
+          el.textContent = ''; // hide emoji once poster loads
+        }
+      }
+    } catch (_) { /* silently fall back to gradient */ }
+  }
+
+  // -----------------------------------------------------------------------
+  // Star widget helpers
+  // -----------------------------------------------------------------------
+  function buildStars(movieId, currentRating) {
+    let html = '';
+    for (let i = 1; i <= 5; i++) {
+      const cls = i <= currentRating ? 'star selected' : 'star';
+      html += `<span class="${cls}"
+        data-value="${i}"
+        onmouseenter="hoverStars(${movieId}, ${i})"
+        onmouseleave="unhoverStars(${movieId})"
+        onclick="rateMovie(${movieId}, ${i})">★</span>`;
+    }
+    return html;
+  }
+
+  function hoverStars(movieId, value) {
+    const container = document.getElementById('stars-' + movieId);
+    if (!container) return;
+    container.querySelectorAll('.star').forEach((s, idx) => {
+      s.classList.toggle('hovered', idx < value);
+    });
+  }
+
+  function unhoverStars(movieId) {
+    const container = document.getElementById('stars-' + movieId);
+    if (!container) return;
+    container.querySelectorAll('.star').forEach(s => s.classList.remove('hovered'));
+  }
+
+  // -----------------------------------------------------------------------
+  // Rate a movie
+  // -----------------------------------------------------------------------
+  async function rateMovie(movieId, score) {
+    try {
+      const res = await fetch(`${API}/rate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: parseInt(userId), movie_id: movieId, score }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showToast(data.error || 'Could not save rating.', 'error');
+        return;
+      }
+
+      // Update local state
+      userRatings[movieId] = score;
+
+      // Update stars display
+      const container = document.getElementById('stars-' + movieId);
+      if (container) {
+        container.innerHTML = buildStars(movieId, score);
+        container.dataset.current = score;
+      }
+
+      // Update label
+      const label = document.getElementById('label-' + movieId);
+      if (label) {
+        label.textContent = '✓ Rated ' + score + '/5';
+        label.className = 'rating-label updated';
+      }
+
+      showToast('Rating saved! ⭐', 'success');
+    } catch (err) {
+      showToast('Network error. Please try again.', 'error');
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Genre filter
+  // -----------------------------------------------------------------------
+  function selectGenre(el) {
+    document.querySelectorAll('.genre-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+    currentGenre = el.dataset.genre;
+    loadMovies(1);
+  }
+
+  // -----------------------------------------------------------------------
+  // Search
+  // -----------------------------------------------------------------------
+  function onSearchInput() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchQuery = document.getElementById('search-input').value.trim();
+      loadMovies(1);
+    }, 350);
+  }
+
+  // -----------------------------------------------------------------------
+  // Pagination
+  // -----------------------------------------------------------------------
+  function renderPagination(page, pages, total) {
+    const pag = document.getElementById('pagination');
+    if (pages <= 1) { pag.style.display = 'none'; return; }
+
+    pag.style.display = 'flex';
+    document.getElementById('page-info').textContent =
+      `Page ${page} of ${pages} (${total} movies)`;
+    document.getElementById('btn-prev').disabled = page <= 1;
+    document.getElementById('btn-next').disabled = page >= pages;
+  }
+
+  function changePage(delta) {
+    const newPage = currentPage + delta;
+    if (newPage < 1 || newPage > totalPages) return;
+    loadMovies(newPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // -----------------------------------------------------------------------
+  // History modal
+  // -----------------------------------------------------------------------
+  async function showHistory() {
+    document.getElementById('history-modal').style.display = 'block';
+    document.body.style.overflow = 'hidden';
+    const content = document.getElementById('history-content');
+    content.innerHTML = '<div class="spinner-overlay"><div class="spinner"></div></div>';
+
+    try {
+      const res  = await fetch(`${API}/history/${userId}`);
+      const data = await res.json();
+
+      if (!data.length) {
+        content.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">📋</div>
+            <h3>No ratings yet</h3>
+            <p>Start rating movies to build your history.</p>
+          </div>`;
+        return;
+      }
+
+      content.innerHTML = `
+        <table style="width:100%; border-collapse:collapse; font-size:0.875rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left; padding:8px 4px; color:var(--muted); font-weight:600;">Movie</th>
+              <th style="text-align:left; padding:8px 4px; color:var(--muted); font-weight:600;">Genres</th>
+              <th style="text-align:center; padding:8px 4px; color:var(--muted); font-weight:600;">Rating</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.map(r => `
+              <tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:10px 4px; font-weight:500;">${escHtml(r.title)}</td>
+                <td style="padding:10px 4px; color:var(--muted); font-size:0.8rem;">${escHtml(r.genres || '')}</td>
+                <td style="padding:10px 4px; text-align:center;">
+                  <span style="color:var(--star-gold); font-weight:700;">${'★'.repeat(Math.round(r.score))}${'☆'.repeat(5 - Math.round(r.score))}</span>
+                  <span style="color:var(--muted); font-size:0.8rem; margin-left:4px;">${r.score}/5</span>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } catch (err) {
+      content.innerHTML = '<p style="color:var(--muted); text-align:center; padding:24px;">Could not load history.</p>';
+    }
+  }
+
+  function closeHistory() {
+    document.getElementById('history-modal').style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  // Close modal on backdrop click
+  document.getElementById('history-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeHistory();
+  });
+
+  // -----------------------------------------------------------------------
+  // Logout
+  // -----------------------------------------------------------------------
+  function logout() {
+    localStorage.removeItem('user_id');
+    localStorage.removeItem('username');
+    window.location.href = '/';
+  }
+
+  // -----------------------------------------------------------------------
+  // Utilities
+  // -----------------------------------------------------------------------
+  function getPosterClass(genres) {
+    if (!genres) return 'poster-default';
+    const g = genres.toLowerCase();
+    if (g.includes('action'))      return 'poster-action';
+    if (g.includes('comedy'))      return 'poster-comedy';
+    if (g.includes('drama'))       return 'poster-drama';
+    if (g.includes('sci-fi'))      return 'poster-scifi';
+    if (g.includes('thriller'))    return 'poster-thriller';
+    if (g.includes('romance'))     return 'poster-romance';
+    if (g.includes('horror'))      return 'poster-horror';
+    if (g.includes('animation'))   return 'poster-animation';
+    if (g.includes('adventure'))   return 'poster-adventure';
+    if (g.includes('documentary')) return 'poster-documentary';
+    return 'poster-default';
+  }
+
+  function getPosterEmoji(genres) {
+    if (!genres) return '🎬';
+    const g = genres.toLowerCase();
+    if (g.includes('action'))      return '💥';
+    if (g.includes('comedy'))      return '😂';
+    if (g.includes('drama'))       return '🎭';
+    if (g.includes('sci-fi'))      return '🚀';
+    if (g.includes('thriller'))    return '😱';
+    if (g.includes('romance'))     return '💕';
+    if (g.includes('horror'))      return '👻';
+    if (g.includes('animation'))   return '✨';
+    if (g.includes('adventure'))   return '🗺️';
+    if (g.includes('documentary')) return '📽️';
+    return '🎬';
+  }
+
+  function buildGenrePills(genres) {
+    if (!genres) return '';
+    return genres.split(',').slice(0, 3).map(g =>
+      `<span class="pill pill-genre">${escHtml(g.trim())}</span>`
+    ).join('');
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // -----------------------------------------------------------------------
+  // Toast
+  // -----------------------------------------------------------------------
+  function showToast(message, type = '') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = 'toast' + (type ? ' toast-' + type : '');
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 2600);
+  }
+</script>
+</body>
+</html>

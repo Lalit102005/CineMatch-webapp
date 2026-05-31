@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineMatch — Login</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="auth-layout">
+  <!-- Left panel -->
+  <div class="auth-left">
+    <div class="brand-name">🎬 CineMatch</div>
+    <p class="tagline">AI-powered movie recommendations<br>just for you</p>
+
+    <div class="auth-features">
+      <div class="auth-feature">
+        <div class="feature-icon">🤖</div>
+        <span>Neural Collaborative Filtering model trained on 100K ratings</span>
+      </div>
+      <div class="auth-feature">
+        <div class="feature-icon">⭐</div>
+        <span>Rate movies and get personalised picks instantly</span>
+      </div>
+      <div class="auth-feature">
+        <div class="feature-icon">🎯</div>
+        <span>Discover hidden gems matched to your taste</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right panel -->
+  <div class="auth-right">
+    <div class="auth-box">
+      <h2 id="auth-heading">Welcome back</h2>
+      <p class="auth-subtitle" id="auth-subheading">Sign in to your account to continue</p>
+
+      <!-- Tab switcher -->
+      <div class="tab-switcher">
+        <button class="tab-btn active" id="tab-login" onclick="switchTab('login')">Login</button>
+        <button class="tab-btn" id="tab-register" onclick="switchTab('register')">Register</button>
+      </div>
+
+      <!-- Login form -->
+      <div class="tab-panel active" id="panel-login">
+        <form id="login-form" onsubmit="handleLogin(event)">
+          <div class="form-group">
+            <label for="login-username">Username</label>
+            <input
+              type="text"
+              id="login-username"
+              class="form-control"
+              placeholder="Enter your username"
+              autocomplete="username"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <input
+              type="password"
+              id="login-password"
+              class="form-control"
+              placeholder="Enter your password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <div class="form-error" id="login-error"></div>
+          <button type="submit" class="btn btn-primary btn-full" id="login-btn">
+            Sign In
+          </button>
+        </form>
+        <p style="text-align:center; margin-top:16px; font-size:0.875rem; color:var(--muted);">
+          Don't have an account?
+          <a href="#" onclick="switchTab('register'); return false;">Create one</a>
+        </p>
+      </div>
+
+      <!-- Register form -->
+      <div class="tab-panel" id="panel-register">
+        <form id="register-form" onsubmit="handleRegister(event)">
+          <div class="form-group">
+            <label for="reg-username">Username</label>
+            <input
+              type="text"
+              id="reg-username"
+              class="form-control"
+              placeholder="Choose a username"
+              autocomplete="username"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="reg-password">Password</label>
+            <input
+              type="password"
+              id="reg-password"
+              class="form-control"
+              placeholder="Choose a password"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="reg-confirm">Confirm Password</label>
+            <input
+              type="password"
+              id="reg-confirm"
+              class="form-control"
+              placeholder="Repeat your password"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <div class="form-error" id="register-error"></div>
+          <button type="submit" class="btn btn-primary btn-full" id="register-btn">
+            Create Account
+          </button>
+        </form>
+        <p style="text-align:center; margin-top:16px; font-size:0.875rem; color:var(--muted);">
+          Already have an account?
+          <a href="#" onclick="switchTab('login'); return false;">Sign in</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+  const API = 'http://localhost:5000';
+
+  // Redirect if already logged in
+  (function checkAuth() {
+    if (localStorage.getItem('user_id')) {
+      window.location.href = '/home';
+    }
+  })();
+
+  // -----------------------------------------------------------------------
+  // Tab switching
+  // -----------------------------------------------------------------------
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+
+    document.getElementById('tab-' + tab).classList.add('active');
+    document.getElementById('panel-' + tab).classList.add('active');
+
+    if (tab === 'login') {
+      document.getElementById('auth-heading').textContent = 'Welcome back';
+      document.getElementById('auth-subheading').textContent = 'Sign in to your account to continue';
+    } else {
+      document.getElementById('auth-heading').textContent = 'Create account';
+      document.getElementById('auth-subheading').textContent = 'Join CineMatch and discover great movies';
+    }
+
+    // Clear errors
+    document.getElementById('login-error').textContent = '';
+    document.getElementById('register-error').textContent = '';
+  }
+
+  // -----------------------------------------------------------------------
+  // Login
+  // -----------------------------------------------------------------------
+  async function handleLogin(e) {
+    e.preventDefault();
+    const errEl = document.getElementById('login-error');
+    errEl.textContent = '';
+
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+
+    if (!username || !password) {
+      errEl.textContent = 'Please fill in all fields.';
+      return;
+    }
+
+    const btn = document.getElementById('login-btn');
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+
+    try {
+      const res = await fetch(`${API}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Login failed. Please try again.';
+        return;
+      }
+
+      localStorage.setItem('user_id', data.user_id);
+      localStorage.setItem('username', data.username);
+      showToast('Welcome back, ' + data.username + '!', 'success');
+      setTimeout(() => { window.location.href = '/home'; }, 600);
+    } catch (err) {
+      errEl.textContent = 'Could not connect to server. Is the backend running?';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Register
+  // -----------------------------------------------------------------------
+  async function handleRegister(e) {
+    e.preventDefault();
+    const errEl = document.getElementById('register-error');
+    errEl.textContent = '';
+
+    const username = document.getElementById('reg-username').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const confirm  = document.getElementById('reg-confirm').value;
+
+    if (!username || !password || !confirm) {
+      errEl.textContent = 'Please fill in all fields.';
+      return;
+    }
+
+    if (username.length < 3) {
+      errEl.textContent = 'Username must be at least 3 characters.';
+      return;
+    }
+
+    if (password.length < 6) {
+      errEl.textContent = 'Password must be at least 6 characters.';
+      return;
+    }
+
+    if (password !== confirm) {
+      errEl.textContent = 'Passwords do not match.';
+      return;
+    }
+
+    const btn = document.getElementById('register-btn');
+    btn.disabled = true;
+    btn.textContent = 'Creating account…';
+
+    try {
+      const res = await fetch(`${API}/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Registration failed. Please try again.';
+        return;
+      }
+
+      localStorage.setItem('user_id', data.user_id);
+      localStorage.setItem('username', username);
+      showToast('Account created! Welcome to CineMatch 🎬', 'success');
+      setTimeout(() => { window.location.href = '/home'; }, 700);
+    } catch (err) {
+      errEl.textContent = 'Could not connect to server. Is the backend running?';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create Account';
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Toast
+  // -----------------------------------------------------------------------
+  function showToast(message, type = '') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = 'toast' + (type ? ' toast-' + type : '');
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 2600);
+  }
+</script>
+</body>
+</html>

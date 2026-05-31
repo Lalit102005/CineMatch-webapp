@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineMatch — My Recommendations</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <span class="navbar-brand">🎬 CineMatch</span>
+  <div class="navbar-nav">
+    <a href="home.html">Browse</a>
+    <a href="recommendations.html" class="active">My Recommendations</a>
+  </div>
+  <div class="navbar-right">
+    <span class="navbar-user" id="nav-username"></span>
+    <button class="btn btn-ghost" onclick="logout()" style="padding:6px 14px; font-size:0.85rem;">
+      Logout
+    </button>
+  </div>
+</nav>
+
+<!-- Main content -->
+<div class="container">
+  <div class="page-header" id="page-header">
+    <h1>Your Recommendations</h1>
+    <p id="header-subtitle">Loading your personalised picks…</p>
+  </div>
+
+  <!-- Stats row (shown when model_ready) -->
+  <div class="stat-cards" id="stat-cards" style="display:none;">
+    <div class="stat-card">
+      <div class="stat-value" id="stat-total">—</div>
+      <div class="stat-label">Movies Rated</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-avg">—</div>
+      <div class="stat-label">Avg Rating</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-genre" style="font-size:1.2rem;">—</div>
+      <div class="stat-label">Top Genre</div>
+    </div>
+  </div>
+
+  <!-- Content area -->
+  <div id="content-area">
+    <div class="spinner-overlay"><div class="spinner"></div></div>
+  </div>
+
+  <!-- Refresh button (shown when model_ready) -->
+  <div id="refresh-row" style="display:none; text-align:center; padding:24px 0;">
+    <button class="btn btn-outline" onclick="loadRecommendations()">
+      🔄 Refresh Recommendations
+    </button>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+  const API = 'http://localhost:5000';
+
+  // -----------------------------------------------------------------------
+  // Auth guard
+  // -----------------------------------------------------------------------
+  const userId   = localStorage.getItem('user_id');
+  const username = localStorage.getItem('username');
+
+  if (!userId) {
+    window.location.href = '/';
+  }
+
+  document.getElementById('nav-username').textContent = '👤 ' + (username || 'User');
+
+  // -----------------------------------------------------------------------
+  // Init
+  // -----------------------------------------------------------------------
+  (async function init() {
+    await loadStats();
+  })();
+
+  // -----------------------------------------------------------------------
+  // Load stats first, then decide what to show
+  // -----------------------------------------------------------------------
+  async function loadStats() {
+    try {
+      const res  = await fetch(`${API}/stats/${userId}`);
+      const data = await res.json();
+
+      const totalRatings = data.total_ratings || 0;
+      const avgRating    = data.avg_rating    || 0;
+      const topGenre     = data.top_genre     || 'N/A';
+      const modelReady   = data.model_ready   || false;
+
+      // Update header subtitle
+      const subtitle = document.getElementById('header-subtitle');
+      if (totalRatings === 0) {
+        subtitle.textContent = "You haven't rated any movies yet.";
+      } else if (totalRatings < 5) {
+        subtitle.textContent = `You've rated ${totalRatings} movie${totalRatings > 1 ? 's' : ''}. Rate ${5 - totalRatings} more to unlock AI recommendations.`;
+      } else {
+        subtitle.textContent = `Based on your ${totalRatings} ratings — personalised just for you.`;
+      }
+
+      if (totalRatings < 5) {
+        // Show prompt card
+        renderPromptCard(totalRatings);
+        return;
+      }
+
+      // Show stat cards
+      document.getElementById('stat-cards').style.display = 'grid';
+      document.getElementById('stat-total').textContent = totalRatings;
+      document.getElementById('stat-avg').textContent   = renderStarText(avgRating);
+      document.getElementById('stat-genre').textContent = topGenre;
+
+      // Show refresh button
+      document.getElementById('refresh-row').style.display = 'block';
+
+      // Load recommendations
+      await loadRecommendations();
+    } catch (err) {
+      document.getElementById('content-area').innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">⚠️</div>
+          <h3>Could not load data</h3>
+          <p>Make sure the backend is running on port 5000.</p>
+        </div>`;
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Render prompt card (< 5 ratings)
+  // -----------------------------------------------------------------------
+  function renderPromptCard(count) {
+    const remaining = 5 - count;
+    document.getElementById('content-area').innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🎯</div>
+        <h3>Almost there!</h3>
+        <p>
+          Rate at least <strong>5 movies</strong> to get personalised AI recommendations.<br>
+          You need <strong>${remaining} more</strong> rating${remaining > 1 ? 's' : ''} to unlock this feature.
+        </p>
+        <a href="home.html" class="btn btn-primary" style="display:inline-flex; margin-top:8px;">
+          Browse Movies →
+        </a>
+      </div>`;
+  }
+
+  // -----------------------------------------------------------------------
+  // Load recommendations
+  // -----------------------------------------------------------------------
+  async function loadRecommendations() {
+    const area = document.getElementById('content-area');
+    area.innerHTML = '<div class="spinner-overlay"><div class="spinner"></div></div>';
+
+    try {
+      const res  = await fetch(`${API}/recommend/${userId}`);
+      const data = await res.json();
+
+      if (!data.length) {
+        area.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">🎬</div>
+            <h3>No recommendations yet</h3>
+            <p>Keep rating movies and check back soon.</p>
+          </div>`;
+        return;
+      }
+
+      renderRecommendations(data);
+    } catch (err) {
+      area.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">⚠️</div>
+          <h3>Could not load recommendations</h3>
+          <p>Make sure the backend is running on port 5000.</p>
+        </div>`;
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Render recommendation list
+  // -----------------------------------------------------------------------
+  function renderRecommendations(movies) {
+    const area = document.getElementById('content-area');
+
+    area.innerHTML = `
+      <div class="rec-list">
+        ${movies.map((movie, idx) => {
+          const posterClass = getPosterClass(movie.genres);
+          const posterEmoji = getPosterEmoji(movie.genres);
+          const genrePills  = buildGenrePills(movie.genres);
+          const score       = Math.min(99, Math.max(1, movie.predicted_score));
+          const topGenre    = getTopGenre(movie.genres);
+          const whyText     = topGenre
+            ? `Based on your love of ${topGenre}`
+            : 'Matched to your rating history';
+
+          return `
+            <div class="rec-item">
+              <div class="rec-rank">#${idx + 1}</div>
+              <div class="rec-poster ${posterClass}" id="rec-poster-${movie.id}">${posterEmoji}</div>
+              <div class="rec-info">
+                <div class="rec-title" title="${escHtml(movie.title)}">${escHtml(movie.title)}</div>
+                <div class="rec-genres">${genrePills}</div>
+              </div>
+              <div class="rec-score">
+                <div class="tooltip-wrapper">
+                  <span class="match-badge">${score}% match</span>
+                  <span class="tooltip-text">💡 ${escHtml(whyText)}</span>
+                </div>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+
+    // Load real posters after rendering
+    movies.forEach(movie => loadRecPoster(movie.id));
+  }
+
+  async function loadRecPoster(movieId) {
+    try {
+      const res  = await fetch(`/poster/${movieId}`);
+      const data = await res.json();
+      if (data.poster_url) {
+        const el = document.getElementById('rec-poster-' + movieId);
+        if (el) {
+          el.style.backgroundImage = `url('${data.poster_url}')`;
+          el.style.backgroundSize = 'cover';
+          el.style.backgroundPosition = 'center';
+          el.style.backgroundRepeat = 'no-repeat';
+          el.textContent = '';
+        }
+      }
+    } catch (_) { /* fall back to gradient */ }
+  }
+
+  // -----------------------------------------------------------------------
+  // Utilities
+  // -----------------------------------------------------------------------
+  function renderStarText(avg) {
+    const full  = Math.floor(avg);
+    const half  = avg - full >= 0.5 ? 1 : 0;
+    const empty = 5 - full - half;
+    return '★'.repeat(full) + (half ? '½' : '') + '☆'.repeat(empty);
+  }
+
+  function getTopGenre(genres) {
+    if (!genres) return null;
+    const parts = genres.split(',');
+    return parts[0] ? parts[0].trim() : null;
+  }
+
+  function getPosterClass(genres) {
+    if (!genres) return 'poster-default';
+    const g = genres.toLowerCase();
+    if (g.includes('action'))      return 'poster-action';
+    if (g.includes('comedy'))      return 'poster-comedy';
+    if (g.includes('drama'))       return 'poster-drama';
+    if (g.includes('sci-fi'))      return 'poster-scifi';
+    if (g.includes('thriller'))    return 'poster-thriller';
+    if (g.includes('romance'))     return 'poster-romance';
+    if (g.includes('horror'))      return 'poster-horror';
+    if (g.includes('animation'))   return 'poster-animation';
+    if (g.includes('adventure'))   return 'poster-adventure';
+    if (g.includes('documentary')) return 'poster-documentary';
+    return 'poster-default';
+  }
+
+  function getPosterEmoji(genres) {
+    if (!genres) return '🎬';
+    const g = genres.toLowerCase();
+    if (g.includes('action'))      return '💥';
+    if (g.includes('comedy'))      return '😂';
+    if (g.includes('drama'))       return '🎭';
+    if (g.includes('sci-fi'))      return '🚀';
+    if (g.includes('thriller'))    return '😱';
+    if (g.includes('romance'))     return '💕';
+    if (g.includes('horror'))      return '👻';
+    if (g.includes('animation'))   return '✨';
+    if (g.includes('adventure'))   return '🗺️';
+    if (g.includes('documentary')) return '📽️';
+    return '🎬';
+  }
+
+  function buildGenrePills(genres) {
+    if (!genres) return '';
+    return genres.split(',').slice(0, 3).map(g =>
+      `<span class="pill pill-genre">${escHtml(g.trim())}</span>`
+    ).join('');
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // -----------------------------------------------------------------------
+  // Logout
+  // -----------------------------------------------------------------------
+  function logout() {
+    localStorage.removeItem('user_id');
+    localStorage.removeItem('username');
+    window.location.href = 'index.html';
+  }
+
+  // -----------------------------------------------------------------------
+  // Toast
+  // -----------------------------------------------------------------------
+  function showToast(message, type = '') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = 'toast' + (type ? ' toast-' + type : '');
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 2600);
+  }
+</script>
+</body>
+</html>
